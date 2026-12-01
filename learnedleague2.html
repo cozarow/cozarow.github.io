@@ -76,16 +76,23 @@
   }
   .checkbox-row {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 20px;
+    gap: 8px 20px;
     margin-top: 12px;
   }
-  label.checkbox {
+  .checkbox {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     margin: 0;
-    cursor: pointer;
+    white-space: nowrap;
+  }
+  label.checkbox { cursor: pointer; }
+  input.small-number {
+    width: 3.5em;
+    padding: 2px 6px;
+    text-align: center;
   }
   .error { color: #e88; }
   .hint { color: #999; font-size: 1em; }
@@ -111,9 +118,6 @@
 <label for="name2">Teammates (optional, separate multiple names with commas)</label>
 <input type="text" id="name2" autocomplete="off" placeholder="leave blank for top 25">
 
-<label for="plusMinus">Only players within <i>n</i> questions correct of the player (top 25 only, optional)</label>
-<input type="text" inputmode="numeric" id="plusMinus" autocomplete="off" placeholder="leave blank for no limit">
-
 <div class="checkbox-row">
   <label class="checkbox">
     <input type="checkbox" id="sameLevelOnly">
@@ -123,6 +127,14 @@
     <input type="checkbox" id="sameLeagueOnly">
     Same league (non-rookies)
   </label>
+  <span class="checkbox">
+    <label class="checkbox">
+      <input type="checkbox" id="plusMinusOn">
+      Within
+    </label>
+    <input type="text" inputmode="numeric" id="plusMinus" class="small-number" autocomplete="off" placeholder="n" aria-label="Number of questions">
+    <label class="checkbox" for="plusMinusOn">questions correct of input player</label>
+  </span>
 </div>
 
 <button id="submit">Go</button>
@@ -314,9 +326,10 @@ async function runQuery() {
 
   if (raws2.length === 0) {
     // One name -> top 25 partners, ranked live against every qualifying player.
-    const plusMinus = optionalInt("plusMinus");
-    if (Number.isNaN(plusMinus)) {
-      statusEl.innerHTML = '<span class="error">"Within n questions correct" must be a whole number of 0 or more.</span>';
+    // The "within n" limit only applies while its checkbox is ticked.
+    const plusMinus = document.getElementById("plusMinusOn").checked ? optionalInt("plusMinus") : null;
+    if (Number.isNaN(plusMinus) || (document.getElementById("plusMinusOn").checked && plusMinus === null)) {
+      statusEl.innerHTML = '<span class="error">Enter a whole number of 0 or more for "Within n questions correct", or untick it.</span>';
       return;
     }
     const numQuestions = entry.answers[r1.label][1].length;
@@ -383,6 +396,10 @@ async function runQuery() {
 }
 
 document.getElementById("submit").addEventListener("click", runQuery);
+// Typing a number ticks the "within n" checkbox; clearing it unticks it.
+document.getElementById("plusMinus").addEventListener("input", (e) => {
+  document.getElementById("plusMinusOn").checked = e.target.value.trim() !== "";
+});
 for (const id of ["name1", "name2", "plusMinus"]) {
   document.getElementById(id).addEventListener("keydown", (e) => {
     if (e.key === "Enter") runQuery();
