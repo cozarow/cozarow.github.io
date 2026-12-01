@@ -65,6 +65,19 @@
     font-size: 1.4em;
     margin-top: 8px;
   }
+  .checkbox-row {
+    display: flex;
+    justify-content: flex-end;
+    gap: 20px;
+    margin-top: 12px;
+  }
+  label.checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    cursor: pointer;
+  }
   .error { color: #e88; }
   .hint { color: #999; font-size: 1em; }
 </style>
@@ -73,7 +86,7 @@
 
 <h1>LearnedLeague Player Similarity</h1>
 <p class="hint">
-  Enter one person's LL player name (e.g. <code>IntegrityT</code>) to see the 25 players most similar to them, or enter two players to see how similar they are.
+  Enter one person's LL player name (e.g. <code>IntegrityT</code>) to see the 25 players most similar to them, or enter two players to see how similar they are. If you'd like to see your ideal trivia teammate(s) — the player(s) who would combine with you to get the most questions correct — please click <a href="learnedleague2">here</a>.
 </p>
 
 <label for="season">Season</label>
@@ -91,6 +104,18 @@
 
 <label for="maxDaysForfeited">Max. days forfeited (top 25 most similar players only)</label>
 <input type="text" inputmode="numeric" id="maxDaysForfeited" value="0">
+
+<div class="checkbox-row">
+  <label class="checkbox">
+    <input type="checkbox" id="sameLevelOnly">
+    Same level
+  </label>
+  <label class="checkbox">
+    <input type="checkbox" id="sameLeagueOnly">
+    Same league (non-rookies)
+  </label>
+</div>
+
 
 <button id="submit">Go</button>
 
@@ -144,6 +169,12 @@ function formatRundle(rundle) {
   return rundle.replace(/_/g, " ");
 }
 
+// "C_Aurora_Div_1" -> "Aurora"; rookie rundles ("R_Div_1") -> null.
+function leagueOf(rundle) {
+  if (rundle[0] === "R") return null;
+  return rundle.split("_")[1];
+}
+
 async function loadSeason(season) {
   if (dataCache[season]) return dataCache[season];
   const res = await fetch(`ll_data/with_rundle_${season}.json`);
@@ -162,11 +193,19 @@ async function loadSeason(season) {
 // agreement, descending -- the live equivalent of one_pairwise_agreement.
 // minNonForfeit/minCorrect filter which *other* players are eligible,
 // exactly like the Python version's same-named parameters.
-function topMatches(label, entry, minNonForfeit, minCorrect, limit) {
-  const [, s1] = entry.answers[label];
+// sameLevelOnly restricts to players whose rundle shares the same level
+// letter (the first character, e.g. "A" in "A_Aloha"). sameLeagueOnly
+// restricts to players in the same league (e.g. "Aloha"); it is ignored
+// for rookies, whose rundles ("R_Div_1") have no league.
+function topMatches(label, entry, minNonForfeit, minCorrect, limit, sameLevelOnly, sameLeagueOnly) {
+  const [rundle1, s1] = entry.answers[label];
+  const level = rundle1[0];
+  const league = leagueOf(rundle1);
   const results = [];
   for (const [otherLabel, [rundle, s2]] of Object.entries(entry.answers)) {
     if (otherLabel === label) continue;
+    if (sameLevelOnly && rundle[0] !== level) continue;
+    if (sameLeagueOnly && league && leagueOf(rundle) !== league) continue;
     if (entry.nonForfeit.get(otherLabel) < minNonForfeit) continue;
     if (entry.correct.get(otherLabel) < minCorrect) continue;
     const frac = pairwiseAgreement(s1, s2);
@@ -268,7 +307,9 @@ async function runQuery() {
     const maxDaysForfeited = parseInt(document.getElementById("maxDaysForfeited").value, 10) || 0;
     const minNonForfeit = 150 - maxDaysForfeited * 6;
     const minCorrect = 10; // Hard-coded to match the Python version's default.
-    const matches = topMatches(r1.label, entry, minNonForfeit, minCorrect, 25);
+    const sameLevelOnly = document.getElementById("sameLevelOnly").checked;
+    const sameLeagueOnly = document.getElementById("sameLeagueOnly").checked;
+    const matches = topMatches(r1.label, entry, minNonForfeit, minCorrect, 25, sameLevelOnly, sameLeagueOnly);
     if (matches.length === 0) {
       statusEl.textContent = `No qualifying comparisons found for ${r1.label}.`;
       return;
@@ -279,7 +320,13 @@ async function runQuery() {
       tr.innerHTML = `<td class="rank">${i + 1}</td><td>${otherLabel}</td><td>${formatRundle(rundle)}</td><td class="pct">${fmtPct(frac)}</td>`;
       table.appendChild(tr);
     });
-    resultsEl.innerHTML = `<div>Most similar to <strong>${r1.label}</strong>:</div>`;
+    const rundle1 = entry.answers[r1.label][0];
+    const league = sameLeagueOnly ? leagueOf(rundle1) : null;
+    const scopes = [];
+    if (sameLevelOnly) scopes.push(`level ${rundle1[0]}`);
+    if (league) scopes.push(`the ${league} league`);
+    const scope = scopes.length ? ` in ${scopes.join(", ")}` : "";
+    resultsEl.innerHTML = `<div>Most similar to <strong>${r1.label}</strong>${scope}:</div>`;
     resultsEl.appendChild(table);
     return;
   }
